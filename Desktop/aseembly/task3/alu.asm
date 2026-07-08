@@ -34,8 +34,11 @@ section .data
     newlinelen  equ 1
 
     ; ---- Practical Task 4: error messages for validation ----
-    invalid     db 10,"[ERROR] Invalid choice! Enter 1-8.",10   ; invalid menu selection message
+    invalid     db 10,"[ERROR] Invalid choice! Please enter 1-8 only.",10  ; invalid menu selection message
     invalidLen  equ $ - invalid
+
+    invalidex   db "       Valid options: 1=Add 2=Sub 3=Mul 4=Div 5=AND 6=OR 7=XOR 8=Exit",10
+    invalidexLen equ $ - invalidex
 
     divzero     db 10,"[ERROR] Division by zero is not allowed!",10  ; divide-by-zero error
     divzeroLen  equ $ - divzero
@@ -294,12 +297,20 @@ display:
 
 ; ---- INVALID MENU CHOICE ----
 ; Triggered when choice < '1' or > '8'
+; Prints two lines: the error + a hint showing valid options
 invalid_choice:
     mov eax, 4
     mov ebx, 1
-    mov ecx, invalid        ; print "[ERROR] Invalid choice!..."
+    mov ecx, invalid        ; print "[ERROR] Invalid choice! Please enter 1-8 only."
     mov edx, invalidLen
     int 0x80
+
+    mov eax, 4              ; print the second line showing valid options
+    mov ebx, 1
+    mov ecx, invalidex      ; "       Valid options: 1=Add 2=Sub ..."
+    mov edx, invalidexLen
+    int 0x80
+
     jmp menu_loop           ; go back to menu - do not crash
 
 ; ---- DIVISION BY ZERO ----
