@@ -1,206 +1,319 @@
 ; ============================================================
-; alu.asm  –  Task 3: Mini ALU Simulator
+; alu.asm  -  Task 3: Mini ALU Simulator
 ; BIT 4220: Assembly Programming
-; Models the computation module of a prepaid billing device.
-; Reads two single-digit numbers from keyboard input.
-; Presents a menu of arithmetic and bitwise operations.
-; Displays the result after each operation.
-; Validates input and handles divide-by-zero.
+; A menu-driven ALU simulator for a prepaid billing device.
+; Structured across four practical tasks as per the question.
 ; ============================================================
 
-section .data                           ; .data section – all initialised strings and constants
+section .data
 
-    ; ---- menu string ----
-    menu db 10,"1. Add",10              ; menu option 1: addition. Leading 10 = blank line before menu
-         db "2. Subtract",10            ; menu option 2: subtraction
-         db "3. Multiply",10            ; menu option 3: multiplication
-         db "4. Divide",10              ; menu option 4: integer division
-         db "5. AND",10                 ; menu option 5: bitwise AND
-         db "6. OR",10                  ; menu option 6: bitwise OR
-         db "7. XOR",10                 ; menu option 7: bitwise XOR
-         db "8. Exit",10                ; menu option 8: exit the program
-         db "Choice: "                  ; prompt asking the user to type their choice
-    menulen equ $ - menu                ; total byte length of the entire menu string
+    ; ---- Practical Task 1: prompts for reading two numbers ----
+    msg1    db "Enter first digit (0-9): "   ; prompt for number A
+    len1    equ $ - msg1
 
-    msg1 db "Enter first digit: "       ; prompt for first number input
-    len1 equ $ - msg1                   ; length of msg1
+    msg2    db "Enter second digit (0-9): "  ; prompt for number B
+    len2    equ $ - msg2
 
-    msg2 db "Enter second digit: "      ; prompt for second number input
-    len2 equ $ - msg2                   ; length of msg2
+    ; ---- Practical Task 2: menu for operations ----
+    menu    db 10,"=== ALU Menu ===",10      ; menu header with blank line before it
+            db "1. Add",10                   ; option 1
+            db "2. Subtract",10              ; option 2
+            db "3. Multiply",10              ; option 3
+            db "4. Divide",10                ; option 4
+            db "5. AND",10                   ; option 5 - bitwise AND
+            db "6. OR",10                    ; option 6 - bitwise OR
+            db "7. XOR",10                   ; option 7 - bitwise XOR
+            db "8. Exit",10                  ; option 8 - quit
+            db "Choice: "                    ; input prompt
+    menulen equ $ - menu
 
-    resultMsg db "Result: "             ; label printed before displaying the answer
-    resultLen equ $ - resultMsg         ; length of resultMsg
+    resultMsg   db 10,"Result: "             ; printed before showing the answer; leading 10 = newline gap
+    resultLen   equ $ - resultMsg
 
-    invalid db "Invalid choice!",10     ; error message for unrecognised menu input; 10 = newline
-    invalidLen equ $ - invalid          ; length of invalid message
+    newline     db 10                        ; standalone newline character for spacing
+    newlinelen  equ 1
 
-section .bss                            ; .bss section – uninitialised buffers (reserved at runtime, zero-filled)
+    ; ---- Practical Task 4: error messages for validation ----
+    invalid     db 10,"[ERROR] Invalid choice! Enter 1-8.",10   ; invalid menu selection message
+    invalidLen  equ $ - invalid
 
-    choice resb 2                       ; reserve 2 bytes for the menu choice character + newline from keyboard
-    num1   resb 2                       ; reserve 2 bytes for the first number character + newline
-    num2   resb 2                       ; reserve 2 bytes for the second number character + newline
-    result resb 2                       ; reserve 2 bytes to hold the result character for printing
+    divzero     db 10,"[ERROR] Division by zero is not allowed!",10  ; divide-by-zero error
+    divzeroLen  equ $ - divzero
 
-section .text                           ; .text section – all executable instructions
+    overflow    db 10,"[WARNING] Overflow: result exceeds single digit display.",10  ; overflow warning
+    overflowLen equ $ - overflow
 
-    global _start                       ; expose _start to the linker as the program entry point
+section .bss
+    choice  resb 2      ; buffer for menu choice input (1 char + newline)
+    num1    resb 2      ; buffer for first number input (1 char + newline)
+    num2    resb 2      ; buffer for second number input (1 char + newline)
+    result  resb 2      ; buffer for result character output
 
-_start:                                 ; execution begins here
+section .text
+    global _start
 
-menu_loop:                              ; loop label – we jump back here after each operation to show the menu again
+; ============================================================
+; PRACTICAL TASK 1 - Read two numbers from keyboard input
+; ============================================================
+; This section handles reading two single-digit numbers from
+; the user using Linux sys_read (syscall 3).
+; The numbers are stored as ASCII characters in num1 and num2.
+; After reading, each is converted to an integer by subtracting
+; the ASCII value of '0' (decimal 48).
+; ============================================================
 
-    ; ---- display the menu ----
-    mov eax, 4                          ; syscall 4 = sys_write
-    mov ebx, 1                          ; file descriptor 1 = stdout
-    mov ecx, menu                       ; pointer to the menu string
-    mov edx, menulen                    ; number of bytes to write
-    int 0x80                            ; kernel call – prints the menu
+_start:
 
-    ; ---- read the user's menu choice ----
-    mov eax, 3                          ; syscall 3 = sys_read (read bytes from a file descriptor)
-    mov ebx, 0                          ; file descriptor 0 = stdin (keyboard)
-    mov ecx, choice                     ; pointer to the buffer where input will be stored
-    mov edx, 2                          ; read at most 2 bytes (1 digit + newline)
-    int 0x80                            ; kernel call – waits for user to press a key and Enter
+menu_loop:
 
-    ; ---- check if user chose Exit (option 8) ----
-    cmp byte [choice], '8'              ; compare the first byte of choice buffer with ASCII '8' (0x38)
-    je exit                             ; if equal, jump to exit label and terminate
+    ; ---- display menu (Practical Task 2) ----
+    mov eax, 4              ; syscall 4 = sys_write
+    mov ebx, 1              ; file descriptor 1 = stdout
+    mov ecx, menu           ; address of menu string
+    mov edx, menulen        ; length of menu string
+    int 0x80                ; kernel call - prints the menu
 
-    ; ---- prompt for first number ----
-    mov eax, 4                          ; sys_write
-    mov ebx, 1                          ; stdout
-    mov ecx, msg1                       ; pointer to "Enter first digit: "
-    mov edx, len1                       ; length of prompt
-    int 0x80                            ; print the prompt
+    ; ---- read menu choice ----
+    mov eax, 3              ; syscall 3 = sys_read
+    mov ebx, 0              ; file descriptor 0 = stdin (keyboard)
+    mov ecx, choice         ; store input in choice buffer
+    mov edx, 2              ; read 2 bytes: the digit and the newline
+    int 0x80                ; kernel call - waits for user input
 
-    ; ---- read first number from keyboard ----
-    mov eax, 3                          ; sys_read
-    mov ebx, 0                          ; stdin
-    mov ecx, num1                       ; store input in num1 buffer
-    mov edx, 2                          ; read 2 bytes (digit + newline)
-    int 0x80                            ; kernel call – get the digit
+    ; ---- check for exit before reading numbers ----
+    cmp byte [choice], '8'  ; compare choice with ASCII '8'
+    je  exit                ; if user chose 8, jump straight to exit
 
-    ; ---- prompt for second number ----
-    mov eax, 4                          ; sys_write
-    mov ebx, 1                          ; stdout
-    mov ecx, msg2                       ; pointer to "Enter second digit: "
-    mov edx, len2                       ; length of prompt
-    int 0x80                            ; print the prompt
+    ; ---- Practical Task 4: validate menu choice ----
+    ; reject anything below '1' or above '7' (and not '8' already handled)
+    cmp byte [choice], '1'  ; is choice less than '1'?
+    jl  invalid_choice      ; yes - jump to invalid handler
+    cmp byte [choice], '7'  ; is choice greater than '7'?
+    jg  invalid_choice      ; yes - jump to invalid handler
 
-    ; ---- read second number from keyboard ----
-    mov eax, 3                          ; sys_read
-    mov ebx, 0                          ; stdin
-    mov ecx, num2                       ; store input in num2 buffer
-    mov edx, 2                          ; read 2 bytes (digit + newline)
-    int 0x80                            ; kernel call – get the digit
+    ; ---- prompt and read first number ----
+    mov eax, 4              ; sys_write
+    mov ebx, 1              ; stdout
+    mov ecx, msg1           ; "Enter first digit: "
+    mov edx, len1
+    int 0x80
 
-    ; ---- convert ASCII digits to integers ----
-    mov al, [num1]                      ; load the first byte of num1 into al (8-bit low part of eax)
-                                        ; e.g. if user typed '5', al = 0x35 (ASCII for '5')
-    sub al, '0'                         ; subtract ASCII '0' (0x30) to get the numeric value: 0x35 - 0x30 = 5
+    mov eax, 3              ; sys_read
+    mov ebx, 0              ; stdin
+    mov ecx, num1           ; store in num1 buffer
+    mov edx, 2              ; 1 digit + newline
+    int 0x80
 
-    mov bl, [num2]                      ; load the first byte of num2 into bl (8-bit low part of ebx)
-    sub bl, '0'                         ; convert from ASCII digit to integer the same way
+    ; ---- prompt and read second number ----
+    mov eax, 4              ; sys_write
+    mov ebx, 1              ; stdout
+    mov ecx, msg2           ; "Enter second digit: "
+    mov edx, len2
+    int 0x80
 
-    ; ---- dispatch to the correct operation ----
-    cmp byte [choice], '1'              ; is the choice '1' (Add)?
-    je addition                         ; yes – jump to addition
+    mov eax, 3              ; sys_read
+    mov ebx, 0              ; stdin
+    mov ecx, num2           ; store in num2 buffer
+    mov edx, 2              ; 1 digit + newline
+    int 0x80
 
-    cmp byte [choice], '2'              ; is the choice '2' (Subtract)?
-    je subtraction                      ; yes – jump to subtraction
+    ; ---- convert ASCII to integers ----
+    mov al, [num1]          ; load first character e.g. '5' = 0x35
+    sub al, '0'             ; subtract 0x30 to get integer 5 - stored in al
 
-    cmp byte [choice], '3'              ; is the choice '3' (Multiply)?
-    je multiplication                   ; yes – jump to multiplication
+    mov bl, [num2]          ; load second character e.g. '3' = 0x33
+    sub bl, '0'             ; subtract 0x30 to get integer 3 - stored in bl
 
-    cmp byte [choice], '4'              ; is the choice '4' (Divide)?
-    je division                         ; yes – jump to division
+; ============================================================
+; PRACTICAL TASK 2 - Menu dispatch to arithmetic/logic operations
+; ============================================================
+; Each cmp checks the stored choice character against an ASCII
+; digit. je (jump if equal) routes to the correct operation.
+; If no match is found, control falls to invalid_choice.
+; ============================================================
 
-    cmp byte [choice], '5'              ; is the choice '5' (AND)?
-    je and_op                           ; yes – jump to bitwise AND
+    cmp byte [choice], '1'  ; is choice '1' = Add?
+    je  addition
+    cmp byte [choice], '2'  ; is choice '2' = Subtract?
+    je  subtraction
+    cmp byte [choice], '3'  ; is choice '3' = Multiply?
+    je  multiplication
+    cmp byte [choice], '4'  ; is choice '4' = Divide?
+    je  division
+    cmp byte [choice], '5'  ; is choice '5' = AND?
+    je  and_op
+    cmp byte [choice], '6'  ; is choice '6' = OR?
+    je  or_op
+    cmp byte [choice], '7'  ; is choice '7' = XOR?
+    je  xor_op
 
-    cmp byte [choice], '6'              ; is the choice '6' (OR)?
-    je or_op                            ; yes – jump to bitwise OR
+    jmp invalid_choice      ; no match - invalid input
 
-    cmp byte [choice], '7'              ; is the choice '7' (XOR)?
-    je xor_op                           ; yes – jump to bitwise XOR
-
-    jmp invalid_choice                  ; none matched – jump to error handler
-
-; ---- ADDITION ----
+; ------------------------------------------------------------
+; ADDITION  (choice 1)
+; Instruction: add al, bl
+; al = al + bl
+; Flags affected: CF (carry), OF (overflow), ZF (zero), SF (sign)
+; ------------------------------------------------------------
 addition:
-    add al, bl                          ; al = al + bl  (adds both numbers; result stays in al)
-    jmp display                         ; jump to display section to print the result
+    add al, bl              ; perform addition: al = num1 + num2
+    jno display             ; jump to display if no overflow (OF=0)
+    jmp show_overflow       ; overflow detected - warn before displaying
 
-; ---- SUBTRACTION ----
+; ------------------------------------------------------------
+; SUBTRACTION  (choice 2)
+; Instruction: sub al, bl
+; al = al - bl
+; SF set if result is negative; CF set if borrow needed
+; ------------------------------------------------------------
 subtraction:
-    sub al, bl                          ; al = al - bl  (subtracts second number from first)
-    jmp display                         ; jump to display
+    sub al, bl              ; perform subtraction: al = num1 - num2
+    jmp display
 
-; ---- MULTIPLICATION ----
+; ------------------------------------------------------------
+; MULTIPLICATION  (choice 3)
+; Instruction: mul bl
+; ax = al * bl  (result goes into the 16-bit ax register)
+; OF and CF set if result does not fit in al alone
+; ------------------------------------------------------------
 multiplication:
-    mul bl                              ; ax = al * bl  (unsigned multiply; result goes into ax)
-    jmp display                         ; jump to display
+    mul bl                  ; unsigned multiply: ax = al * bl
+    cmp ax, 9               ; check if result fits in a single digit
+    jg  show_overflow       ; if result > 9, warn about overflow
+    jmp display
 
-; ---- DIVISION ----
+; ------------------------------------------------------------
+; DIVISION  (choice 4)
+; Instruction: div bl
+; al = ax / bl  (quotient in al, remainder in ah)
+; Practical Task 4: check for divide-by-zero before executing
+; ------------------------------------------------------------
 division:
-    cmp bl, 0                           ; check if divisor (bl) is zero before dividing
-    je invalid_choice                   ; division by zero is undefined – show error instead
-    div bl                              ; al = ax / bl  (unsigned divide; quotient in al, remainder in ah)
-    jmp display                         ; jump to display
+    cmp bl, 0               ; is the divisor zero?
+    je  div_zero_error      ; yes - jump to error handler, do NOT divide
+    xor ah, ah              ; clear ah before division (ax = 0:al)
+    div bl                  ; al = ax / bl
+    jmp display
 
-; ---- BITWISE AND ----
+; ------------------------------------------------------------
+; BITWISE AND  (choice 5)
+; Instruction: and al, bl
+; Each bit of al ANDed with same bit of bl: 1 only where BOTH are 1
+; Use: isolate status bits in a device register
+; Example: 0110 AND 0101 = 0100 (only bit 2 is 1 in both)
+; ------------------------------------------------------------
 and_op:
-    and al, bl                          ; al = al AND bl  (1 only where BOTH bits are 1)
-                                        ; use case: isolate specific bits, e.g. check device status flags
+    and al, bl              ; bitwise AND
     jmp display
 
-; ---- BITWISE OR ----
+; ------------------------------------------------------------
+; BITWISE OR  (choice 6)
+; Instruction: or al, bl
+; Each bit 1 where EITHER operand has a 1
+; Use: set a specific flag without disturbing other bits
+; Example: 0110 OR 0101 = 0111
+; ------------------------------------------------------------
 or_op:
-    or al, bl                           ; al = al OR bl   (1 where EITHER bit is 1)
-                                        ; use case: set specific bits without changing others
+    or  al, bl              ; bitwise OR
     jmp display
 
-; ---- BITWISE XOR ----
+; ------------------------------------------------------------
+; BITWISE XOR  (choice 7)
+; Instruction: xor al, bl
+; Each bit 1 only where bits DIFFER between the two operands
+; Key property: XOR of any value with itself = 0 (ZF set)
+; Use: toggle bits, compute checksum, detect differences
+; Example: 0110 XOR 0101 = 0011
+; ------------------------------------------------------------
 xor_op:
-    xor al, bl                          ; al = al XOR bl  (1 only where bits DIFFER)
-                                        ; use case: toggle bits; XOR a value with itself always gives 0
+    xor al, bl              ; bitwise XOR
     jmp display
+
+; ============================================================
+; PRACTICAL TASK 3 - Flag inspection point
+; ============================================================
+; After every operation above, the CPU automatically updates:
+;   ZF (Zero Flag)    - set if result = 0
+;   CF (Carry Flag)   - set if unsigned result caused a carry/borrow
+;   OF (Overflow Flag)- set if signed result is out of range
+;   SF (Sign Flag)    - set if result is negative (MSB = 1)
+;
+; GDB commands to inspect flags after any operation:
+;   gdb ./alu
+;   (gdb) break display
+;   (gdb) run
+;   (gdb) info registers eax ebx eflags
+;   (gdb) print $eflags
+;
+; Take a screenshot of the GDB output at the 'display' breakpoint
+; showing the eflags register value after each test case.
+; ============================================================
+
+; ============================================================
+; PRACTICAL TASK 4 - Overflow warning display
+; Shows warning then still displays the result
+; ============================================================
+show_overflow:
+    push ax                 ; save result before printing warning
+    mov eax, 4
+    mov ebx, 1
+    mov ecx, overflow       ; print "[WARNING] Overflow..."
+    mov edx, overflowLen
+    int 0x80
+    pop ax                  ; restore result
+    jmp display             ; still show the result
 
 ; ---- DISPLAY RESULT ----
 display:
-    add al, '0'                         ; convert integer result back to ASCII digit by adding '0' (0x30)
-                                        ; e.g. result 7 -> 7 + 0x30 = 0x37 = ASCII '7'
-    mov [result], al                    ; store the ASCII character into the result buffer
+    add al, '0'             ; convert integer back to ASCII character for printing
+    mov [result], al        ; store ASCII character in result buffer
 
-    ; print "Result: " label
-    mov eax, 4                          ; sys_write
-    mov ebx, 1                          ; stdout
-    mov ecx, resultMsg                  ; pointer to "Result: "
-    mov edx, resultLen                  ; length of label
-    int 0x80                            ; print the label
+    mov eax, 4              ; sys_write
+    mov ebx, 1              ; stdout
+    mov ecx, resultMsg      ; print "Result: " label
+    mov edx, resultLen
+    int 0x80
 
-    ; print the actual result character
-    mov eax, 4                          ; sys_write
-    mov ebx, 1                          ; stdout
-    mov ecx, result                     ; pointer to result buffer (contains the ASCII digit)
-    mov edx, 1                          ; print exactly 1 byte (the digit)
-    int 0x80                            ; kernel call – prints the digit on screen
+    mov eax, 4              ; sys_write
+    mov ebx, 1              ; stdout
+    mov ecx, result         ; print the result digit
+    mov edx, 1              ; only 1 byte
+    int 0x80
 
-    jmp menu_loop                       ; go back to the top and show the menu again
+    mov eax, 4              ; print a newline after result
+    mov ebx, 1
+    mov ecx, newline
+    mov edx, newlinelen
+    int 0x80
 
-; ---- INVALID CHOICE HANDLER ----
+    jmp menu_loop           ; return to menu for next operation
+
+; ============================================================
+; PRACTICAL TASK 4 - Validation handlers
+; ============================================================
+
+; ---- INVALID MENU CHOICE ----
+; Triggered when choice < '1' or > '8'
 invalid_choice:
-    mov eax, 4                          ; sys_write
-    mov ebx, 1                          ; stdout
-    mov ecx, invalid                    ; pointer to "Invalid choice!" message
-    mov edx, invalidLen                 ; length of error message
-    int 0x80                            ; print the error
+    mov eax, 4
+    mov ebx, 1
+    mov ecx, invalid        ; print "[ERROR] Invalid choice!..."
+    mov edx, invalidLen
+    int 0x80
+    jmp menu_loop           ; go back to menu - do not crash
 
-    jmp menu_loop                       ; return to menu so user can try again
+; ---- DIVISION BY ZERO ----
+; Triggered before div when bl = 0
+div_zero_error:
+    mov eax, 4
+    mov ebx, 1
+    mov ecx, divzero        ; print "[ERROR] Division by zero..."
+    mov edx, divzeroLen
+    int 0x80
+    jmp menu_loop           ; go back to menu - do not crash
 
 ; ---- EXIT ----
 exit:
-    mov eax, 1                          ; syscall 1 = sys_exit
-    xor ebx, ebx                        ; exit code 0 = success
-    int 0x80                            ; kernel call – terminates the program
+    mov eax, 1              ; syscall 1 = sys_exit
+    xor ebx, ebx            ; exit code 0 = clean exit
+    int 0x80
